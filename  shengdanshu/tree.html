@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>圣诞快乐</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background: #000;
+            font-family: 'Georgia', 'Times New Roman', serif; 
+        }
+        /* 文字位置对齐原图 */
+        #greeting {
+            position: absolute;
+            top: 42%;
+            left: 5%;
+            color: #fff;
+            font-size: 3.5rem;
+            font-style: italic;
+            letter-spacing: 0.05em;
+            text-shadow: 0 0 15px rgba(255, 192, 203, 0.8),
+                         0 0 30px rgba(255, 255, 255, 0.5);
+            pointer-events: none;
+            z-index: 10;
+            user-select: none;
+            opacity: 0; /* 初始隐藏，等待树生成 */
+            transition: opacity 2.5s ease-in-out; 
+        }
+        
+        @media (max-width: 768px) {
+            #greeting { font-size: 2rem; top: 20%; left: 5%; }
+        }
+    </style>
+</head>
+<body>
+    <div id="greeting">Merry christmas</div>
+
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+        import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+        import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+        import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+
+        // --- 场景基础 ---
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(0, 12, 38); 
+        camera.lookAt(0, 6, 0);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.toneMapping = THREE.ReinhardToneMapping;
+        document.body.appendChild(renderer.domElement);
+
+        // --- 辉光特效 ---
+        const renderScene = new RenderPass(scene, camera);
+        const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 1.6, 0.8, 0.1);
+        bloomPass.threshold = 0.1;
+        bloomPass.strength = 1.8; 
+        bloomPass.radius = 0.7;
+
+        const composer = new EffectComposer(renderer);
+        composer.addPass(renderScene);
+        composer.addPass(bloomPass);
+
+        // --- 旋转控制器 ---
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.autoRotate = true;
+        controls.autoRotateSpeed = 1.2; 
+        controls.target.set(0, 6, 0);
+        controls.enablePan = false;
+        controls.maxDistance = 60;
+        controls.minDistance = 15;
+
+        // --- 发光贴图 ---
+        function createGlowTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 64;
+            canvas.height = 64;
+            const ctx = canvas.getContext('2d');
+            const gradient = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+            gradient.addColorStop(0, 'rgba(255,255,255,1)');
+            gradient.addColorStop(0.2, 'rgba(255,220,230,0.8)');
+            gradient.addColorStop(0.5, 'rgba(255,150,200,0.3)');
+            gradient.addColorStop(1, 'rgba(0,0,0,0)');
+            ctx.fillStyle = gradient;
+            ctx.fillRect(0, 0, 64, 64);
+            return new THREE.CanvasTexture(canvas);
+        }
+        const glowTexture = createGlowTexture();
+
+        // ==========================================
+        // 1. 烟花开场系统
+        // ==========================================
+        const fireworks = [];
+        function createFirework() {
+            const count = 1500;
+            const geometry = new THREE.BufferGeometry();
+            const positions = new Float32Array(count * 3);
+            const velocities = [];
+            
+            // 起点
+            const startX = (Math.random() - 0.5) * 10;
+            const startY = 10 + Math.random() * 10;
+            const startZ = (Math.random() - 0.5) * 10;
+
+            for (let i = 0; i < count; i++) {
+                positions[i * 3] = startX;
+                positions[i * 3 + 1] = startY;
+                positions[i * 3 + 2] = startZ;
+                
+                // 爆炸球体速度分布
+                const theta = Math.random() * Math.PI * 2;
+                const phi = Math.acos((Math.random() * 2) - 1);
+                const speed = 0.2 + Math.random() * 0.6;
+                
+                velocities.push({
+                    x: Math.sin(phi) * Math.cos(theta) * speed,
+                    y: Math.sin(phi) * Math.sin(theta) * speed,
+                    z: Math.cos(phi) * speed
+                });
+            }
+            
+            geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            
+            const material = new THREE.PointsMaterial({
+                size: 0.4,
+                map: glowTexture,
+                color: Math.random() > 0.5 ? 0xffb6c1 : 0xff69b4, // 粉色系烟花
+                transparent: true,
+                opacity: 1,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false
+            });
+            
+            const firework = new THREE.Points(geometry, material);
+            firework.userData = { velocities, age: 0, life: 100 };
+            scene.add(firework);
+            fireworks.push(firework);
+        }
+
+        function updateFireworks() {
+            for (let i = fireworks.length - 1; i >= 0; i--) {
+                const fw = fireworks[i];
+                fw.userData.age++;
+                const pos = fw.geometry.attributes.position.array;
+                const vels = fw.userData.velocities;
+                
+                for (let j = 0; j < vels.length; j++) {
+                    // 速度衰减 + 重力
+                    pos[j * 3] += vels[j].x;
+                    pos[j * 3 + 1] += vels[j].y;
+                    pos[j * 3 + 2] += vels[j].z;
+                    vels[j].x *= 0.96;
+                    vels[j].y = vels[j].y * 0.96 - 0.015; // 重力下落
+                    vels[j].z *= 0.96;
+                }
+                fw.geometry.attributes.position.needsUpdate = true;
+                fw.material.opacity = 1 - (fw.userData.age / fw.userData.life);
+                
+                if (fw.userData.age >= fw.userData.life) {
+                    scene.remove(fw);
+                    fw.geometry.dispose();
+                    fw.material.dispose();
+                    fireworks.splice(i, 1);
+                }
+            }
+        }
+
+        // ==========================================
+        // 2. 圣诞树生成系统 (延迟生长动画)
+        // ==========================================
+        const treeParticlesCount = 80000; 
+        const finalPositions = new Float32Array(treeParticlesCount * 3);
+        const startPositions = new Float32Array(treeParticlesCount * 3);
+        const colors = new Float32Array(treeParticlesCount * 3);
+
+        const treeHeight = 18;
+        const maxRadius = 6;
+        const turns = 12; 
+
+        for (let i = 0; i < treeParticlesCount; i++) {
+            // --- 目标位置 (树形) ---
+            const u = Math.pow(Math.random(), 1.6); 
+            const y = u * treeHeight;
+            const rBase = (1 - u) * maxRadius;
+            const angle = u * turns * Math.PI * 2;
+            const spread = (Math.random() - 0.5) * (6.0 * (1 - u) + 1.0); 
+            const r = rBase + spread;
+            const theta = angle + (Math.random() - 0.5) * 1.0; 
+            
+            let targetX = Math.cos(theta) * r;
+            let targetY = y;
+            let targetZ = Math.sin(theta) * r;
+            
+            // 底部星云
+            if (Math.random() > 0.8) {
+                targetY = Math.random() * 1.5; 
+                const groundR = Math.random() * 25; 
+                const groundTheta = Math.random() * Math.PI * 2;
+                targetX = Math.cos(groundTheta) * groundR;
+                targetZ = Math.sin(groundTheta) * groundR;
+            }
+            
+            finalPositions[i * 3] = targetX;
+            finalPositions[i * 3 + 1] = targetY;
+            finalPositions[i * 3 + 2] = targetZ;
+
+            // --- 初始位置 (爆炸散开) ---
+            const randomAngle = Math.random() * Math.PI * 2;
+            const randomRadius = 40 + Math.random() * 40;
+            startPositions[i * 3] = Math.cos(randomAngle) * randomRadius;
+            startPositions[i * 3 + 1] = (Math.random() - 0.5) * 60 + 10;
+            startPositions[i * 3 + 2] = Math.sin(randomAngle) * randomRadius;
+
+            // --- 颜色 ---
+            colors[i * 3] = 1.0;
+            colors[i * 3 + 1] = 0.4 + Math.random() * 0.4; 
+            colors[i * 3 + 2] = 0.6 + Math.random() * 0.4; 
+        }
+
+        const treeGeo = new THREE.BufferGeometry();
+        // 初始设为 startPositions
+        treeGeo.setAttribute('position', new THREE.BufferAttribute(startPositions.slice(), 3));
+        treeGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+        const treeMat = new THREE.PointsMaterial({
+            size: 0.15, 
+            map: glowTexture,
+            vertexColors: true,
+            transparent: true,
+            opacity: 0.9,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false
+        });
+        const treeParticles = new THREE.Points(treeGeo, treeMat);
+        scene.add(treeParticles);
+
+        // --- 树顶星星 ---
+        const starGeo = new THREE.BufferGeometry();
+        starGeo.setAttribute('position', new THREE.Float32BufferAttribute([0, treeHeight + 0.5, 0], 3));
+        const starMat = new THREE.PointsMaterial({
+            size: 0, // 初始不可见
+            map: glowTexture,
+            color: 0xffc0cb,
+            transparent: true,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false
+        });
+        const topStar = new THREE.Points(starGeo, starMat);
+        scene.add(topStar);
+
+        // ==========================================
+        // 3. 背景星空与雪花 (保持不变)
+        // ==========================================
+        const bgStarsCount = 4000; 
+        const bgPositions = new Float32Array(bgStarsCount * 3);
+        for (let i = 0; i < bgStarsCount; i++) {
+            bgPositions[i * 3] = (Math.random() - 0.5) * 150;
+            bgPositions[i * 3 + 1] = Math.random() * 80 - 5;
+            bgPositions[i * 3 + 2] = (Math.random() - 0.5) * 150 - 30;
+        }
+        const bgGeo = new THREE.BufferGeometry();
+        bgGeo.setAttribute('position', new THREE.BufferAttribute(bgPositions, 3));
+        const bgMat = new THREE.PointsMaterial({
+            size: 0.25,
+            map: glowTexture,
+            color: 0xffffff,
+            transparent: true,
+            opacity: 0.5,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false
+        });
+        const bgStars = new THREE.Points(bgGeo, bgMat);
+        scene.add(bgStars);
+
+        const snowCount = 1200;
+        const snowPositions = new Float32Array(snowCount * 3);
+        const snowSpeeds = [];
+        for (let i = 0; i < snowCount; i++) {
+            snowPositions[i * 3] = (Math.random() - 0.5) * 60;
+            snowPositions[i * 3 + 1] = Math.random() * 35;
+            snowPositions[i * 3 + 2] = (Math.random() - 0.5) * 60;
+            snowSpeeds.push(0.02 + Math.random() * 0.04);
+        }
+        const snowGeo = new THREE.BufferGeometry();
+        snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPositions, 3));
+        const snowMat = new THREE.PointsMaterial({
+            size: 0.25,
+            map: glowTexture,
+            color: 0xffb6c1,
+            transparent: true,
+            opacity: 0.7,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false
+        });
+        const snow = new THREE.Points(snowGeo, snowMat);
+        scene.add(snow);
+
+        // ==========================================
+        // 动画与时间线控制
+        // ==========================================
+        const clock = new THREE.Clock();
+        
+        let timeline = 0;         // 动画时间线 (秒)
+        let textShown = false;    // 文字是否已显示
+
+        // 触发烟花
+        setTimeout(() => createFirework(), 200);
+        setTimeout(() => createFirework(), 800);
+        setTimeout(() => createFirework(), 1500);
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            const delta = clock.getDelta();
+            const time = clock.getElapsedTime();
+            timeline += delta;
+
+            // 烟花更新
+            updateFireworks();
+
+            // 树的生长汇聚动画 (从第2秒开始，持续5秒)
+            if (timeline > 2.0) {
+                let progress = (timeline - 2.0) / 5.0;
+                if (progress > 1) progress = 1;
+                
+                // 缓动函数 (ease-out-cubic)
+                const easeOut = 1 - Math.pow(1 - progress, 3);
+
+                // 更新树的顶点位置：从 startPositions 插值到 finalPositions
+                const currentPos = treeParticles.geometry.attributes.position.array;
+                for (let i = 0; i < treeParticlesCount * 3; i++) {
+                    currentPos[i] = startPositions[i] + (finalPositions[i] - startPositions[i]) * easeOut;
+                }
+                treeParticles.geometry.attributes.position.needsUpdate = true;
+
+                // 树顶星星随树长成而出现
+                topStar.material.size = easeOut * 3.5;
+
+                // 树成型时，显示文字
+                if (progress >= 1 && !textShown) {
+                    document.getElementById('greeting').style.opacity = 1;
+                    textShown = true;
+                }
+            }
+
+            // 星星呼吸 (树成型后)
+            if (textShown) {
+                topStar.material.size = 3.5 + Math.sin(time * 3) * 0.8;
+            }
+
+            // 雪花下落
+            const pos = snow.geometry.attributes.position.array;
+            for (let i = 0; i < snowCount; i++) {
+                pos[i * 3 + 1] -= snowSpeeds[i];
+                pos[i * 3] += Math.sin(time + i) * 0.01; 
+                if (pos[i * 3 + 1] < -2) {
+                    pos[i * 3 + 1] = 35;
+                    pos[i * 3] = (Math.random() - 0.5) * 60;
+                    pos[i * 3 + 2] = (Math.random() - 0.5) * 60;
+                }
+            }
+            snow.geometry.attributes.position.needsUpdate = true;
+
+            controls.update();
+            composer.render();
+        }
+
+        animate();
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            composer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+</html>
